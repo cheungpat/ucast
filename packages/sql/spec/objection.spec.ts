@@ -1,6 +1,7 @@
 import { FieldCondition, CompoundCondition } from '@ucast/core'
 import { Model, QueryBuilder, snakeCaseMappers } from 'objection'
 import Knex from 'knex'
+import { MockClient } from 'knex-mock-client'
 import { createInterpreter, getRelationMetadata, interpret } from '../src/lib/objection.ts'
 import { expect } from './specHelper.ts'
 import { eq, someRelation } from '../src/interpreters.ts'
@@ -180,7 +181,7 @@ describe('Condition interpreter for Objection', () => {
 })
 
 function configureORM() {
-  Model.knex(Knex({ client: 'pg' }))
+  Model.knex(Knex({ client: MockClient, dialect: 'pg' }))
 
   class BaseModel extends Model {
     static columnNameMappers = snakeCaseMappers()
