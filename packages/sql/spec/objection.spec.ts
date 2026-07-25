@@ -1,8 +1,9 @@
 import { FieldCondition, CompoundCondition } from '@ucast/core'
 import { Model, QueryBuilder, snakeCaseMappers } from 'objection'
 import Knex from 'knex'
+import { MockClient } from 'knex-mock-client'
 import { createInterpreter, getRelationMetadata, interpret } from '../src/lib/objection.ts'
-import { expect } from './specHelper.ts'
+import { expect, spy } from './specHelper.ts'
 import { eq, someRelation } from '../src/interpreters.ts'
 import {
   expectedRelationNames,
@@ -177,10 +178,51 @@ describe('Condition interpreter for Objection', () => {
       expect(namesOf(users)).to.deep.equal(expectedRelationNames.manyToMany)
     })
   })
+
+  describe('resolving the SQL dialect from the knex client bound to the model', () => {
+    class DialectTestModel extends Model {
+      static tableName = 'users'
+      name!: string
+    }
+
+    it('resolves it through a real MockClient from knex-mock-client', () => {
+      DialectTestModel.knex(Knex({ client: MockClient, dialect: 'pg' }))
+      const condition = new FieldCondition('eq', 'name', 'test')
+
+      const query = interpret(condition, DialectTestModel.query())
+
+      expect(query.toKnexQuery().toString()).to.equal(`
+        select "users".* from "users" where "users"."name" = 'test'
+      `.trim())
+    })
+
+    it('resolves it through a plain object mocked with chai spies', () => {
+      const whereRaw = spy()
+      const fakeQuery = {
+        modelClass: spy(() => ({ knex: () => ({ client: { dialect: 'pg' } }), tableName: 'users' })),
+        whereRaw,
+      }
+
+      interpret(new FieldCondition('eq', 'name', 'test'), fakeQuery as unknown as QueryBuilder<Model>)
+
+      expect(whereRaw).to.have.been.called.with('"users"."name" = ?', ['test'])
+    })
+
+    it('lets the chai mock trigger the unsupported dialect branch, unlike a real driver', () => {
+      const fakeQuery = {
+        modelClass: spy(() => ({ knex: () => ({ client: { dialect: 'unknown-db' } }), tableName: 'users' })),
+        whereRaw: spy(),
+      }
+
+      expect(() => {
+        interpret(new FieldCondition('eq', 'name', 'test'), fakeQuery as unknown as QueryBuilder<Model>)
+      }).to.throw('Unsupported database dialect')
+    })
+  })
 })
 
 function configureORM() {
-  Model.knex(Knex({ client: 'pg' }))
+  Model.knex(Knex({ client: MockClient, dialect: 'pg' }))
 
   class BaseModel extends Model {
     static columnNameMappers = snakeCaseMappers()
