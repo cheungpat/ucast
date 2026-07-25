@@ -78,7 +78,7 @@ export function createInterpreter(
   const dialects = createObjectionDialects(objectionOptions);
 
   return <T extends Model>(condition: Condition, query: QueryBuilder<T>) => {
-    const dialect = query.modelClass().knex().client.dialect as keyof typeof dialects;
+    const dialect = query.modelClass().knex().client.config.client as keyof typeof dialects;
     const options = dialects[dialect];
 
     if (!options) {

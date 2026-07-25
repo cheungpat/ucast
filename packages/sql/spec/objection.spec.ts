@@ -12,6 +12,17 @@ import {
   relationSeeds
 } from './relationTestsConfig.ts'
 
+// `createInterpreter` reads `knex().client.config.client` to pick the SQL dialect.
+// That property only holds a dialect string ('pg') for knex's own built-in clients;
+// passing a custom `Client` subclass like knex-mock-client's `MockClient` makes knex
+// keep the class itself there instead, so we patch it back to the dialect name here
+// rather than changing production code to read a different property.
+function createMockPgKnex() {
+  const knex = Knex({ client: MockClient, dialect: 'pg' })
+  knex.client.config.client = 'pg'
+  return knex
+}
+
 describe('Condition interpreter for Objection', () => {
   const orm = configureORM()
   const { Project, User } = orm
@@ -186,7 +197,7 @@ describe('Condition interpreter for Objection', () => {
     }
 
     it('resolves it through a real MockClient from knex-mock-client', () => {
-      DialectTestModel.knex(Knex({ client: MockClient, dialect: 'pg' }))
+      DialectTestModel.knex(createMockPgKnex())
       const condition = new FieldCondition('eq', 'name', 'test')
 
       const query = interpret(condition, DialectTestModel.query())
@@ -199,7 +210,10 @@ describe('Condition interpreter for Objection', () => {
     it('resolves it through a plain object mocked with chai spies', () => {
       const whereRaw = spy()
       const fakeQuery = {
-        modelClass: spy(() => ({ knex: () => ({ client: { dialect: 'pg' } }), tableName: 'users' })),
+        modelClass: spy(() => ({
+          knex: () => ({ client: { config: { client: 'pg' } } }),
+          tableName: 'users',
+        })),
         whereRaw,
       }
 
@@ -210,7 +224,10 @@ describe('Condition interpreter for Objection', () => {
 
     it('lets the chai mock trigger the unsupported dialect branch, unlike a real driver', () => {
       const fakeQuery = {
-        modelClass: spy(() => ({ knex: () => ({ client: { dialect: 'unknown-db' } }), tableName: 'users' })),
+        modelClass: spy(() => ({
+          knex: () => ({ client: { config: { client: 'unknown-db' } } }),
+          tableName: 'users',
+        })),
         whereRaw: spy(),
       }
 
@@ -222,7 +239,7 @@ describe('Condition interpreter for Objection', () => {
 })
 
 function configureORM() {
-  Model.knex(Knex({ client: MockClient, dialect: 'pg' }))
+  Model.knex(createMockPgKnex())
 
   class BaseModel extends Model {
     static columnNameMappers = snakeCaseMappers()
